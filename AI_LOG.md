@@ -21,6 +21,7 @@
   - 没采纳字符串拼 SQL（`"SELECT * FROM sys_user WHERE username='" + username + "'"`），改成写死字段加 `?` 占位符，顺便把部门名左连接出来；
   - AI 给的 `@WebServlet` 全改成了 `web.xml` 映射；
   - 用 `grep` 查了 `jakarta` 和 `org.springframework`，都是 0。
+- 涉及文件：`src/main/java/com/example/report/dao/UserDao.java`（`PreparedStatement`、部门左连接）、`servlet/admin/AdminUserServlet.java`、`src/main/webapp/WEB-INF/views/admin/users.jsp`、`db/init.sql`（`sys_user` 建表与种子）。
 - 对应提交：`feat(init): 初始化周览 Worklog 企业日报周报与项目看板系统（JavaEE 版）`
 
 ### A-02 看它会不会建议换技术栈（2026-10-12，实验四）
@@ -53,6 +54,7 @@
 - 问了什么：按 URL 前缀给一张「模块 → 允许角色」的表，再说下数据范围怎么从 session 来。
 - 给出来的东西：建议每个 Servlet 里面自己 `if` 判断角色。
 - 采纳和改动：没按它说的分散写，改成 `AuthFilter.MODULE_ROLES` 一张表加 `BaseServlet.deptScope()`；管理员特意排除在业务模块之外；`Summary*` 遇到跨部门请求直接 403。验证在 `qa-sec.js` 和 `qa-mine.js`。
+- 涉及文件：`src/main/java/com/example/report/filter/AuthFilter.java`（`MODULE_ROLES` 第 60~71 行、403 页面第 200~220 行）、`servlet/BaseServlet.java`（`deptScope()`）、`servlet/SummaryUnlockServlet.java`（负责人二次校验）、`tools/qa/qa-sec.js`、`tools/qa/qa-mine.js`。
 - 对应提交：`feat(init): 初始化周览 Worklog 企业日报周报与项目看板系统（JavaEE 版）`
 
 ### A-06 数据库脚本和日期相对化（2026-11-18，整改 D-01）
@@ -95,6 +97,21 @@
 - 产出：需求规格说明书、架构设计说明书、数据库设计说明书、接口清单、测试用例集、测试报告、缺陷登记与回归记录；`sql/` 挪到 `db/`，验收报告放进 `docs/测试/`；README 补了课程信息和 AI 使用声明。
 - 采纳和改动：AI 起草后我对着 `AuthFilter`、`BaseServlet`、`web.xml`、`db/init.sql` 和各 Servlet 的参数校验逐项核了一遍。旧规格书里写的 3 类角色、7 张表、附件表、`sys_dept` 和现在的代码对不上，没有采用（现在是 4 类角色、8 张表、`department` 表、没有附件）。措辞也改成了我自己平时的写法。
 - 对应提交：仓库迁移那一次提交（`git log` 里的 `docs(repo)` 那条）
+
+### A-11 第 1 轮评语整改：文档补证据（2026-12-28，课程设计第 1 轮）
+
+- 工具：WorkBuddy（同天这次会话）
+- 目的：老师转来第一轮评语，让核对权限矩阵、分层结构、表结构和演示账号，并把漏的文件路径、命令、截图补上。
+- 提示要点：先逐条核实评语里说的是不是真的；文档只补「代码根据」，不改已经对得上的内容；提交信息带需求/设计章节；这轮开始走 feature 分支和 PR。
+- 产出：需求 §2 补了 `/summary/unlock` 的二次校验、`/index` `/lifecycle` 和 `deptScope()` 三处说明；架构 §2.2 补包路径与 `Rhythm`/`StatsDao` 的位置；数据库 §3.2 补「没有单独的负责人字段」、§6 补四角色账号表；README 补全建库命令和负责人跨周解锁截图；AI_LOG 补 A-01、A-05 的文件路径。
+- 采纳和改动：评语说「AI_LOG 最新只到 2026-10-12」「缺 `sys_user` 负责人字段」「refresh 脚本要覆盖四类角色」，核对下来都不成立——A-10 已经是 12-28，负责人就是用 `role` 字段标，刷新脚本不造账号。这三条没照改，在文档里把依据写明。其余几条都改了，措辞按我自己的写法。
+- 对应提交：`docs(需求)`、`docs(设计)`、`docs(readme)`、`docs(ai_log)` 四条，合并见 `feature/r1-doc-evidence` 的 PR
+
+### A-12 看板图表的做法（2026-12-28 补记）
+
+- 背景：评语让补一条「图表生成」的 AI 协作记录。翻了一下，图表是 11 月中旬写看板时定的：数据由 `StatsDao` 用 `GROUP BY` 一次取完，`BoardServlet` 把折线的 `points`、面积图的 `path`、柱子的坐标都算成字符串，JSP 里直接输出内联 `<svg>`，没用前端图表库。这个取舍本身是我定的（见架构文档 3.7，当时考虑的是答辩现场断网也能出图），不是 AI 生成的。
+- 这次用到 AI 的地方：让它帮我核对文档和代码是否一致，顺手查出 `webapp/js/echarts.min.js` 虽在仓库里但没有任何页面引用，README 目录说明里「本地 echarts」的说法不准确。
+- 对应提交：`docs(设计)`（补包路径）、本节随 `AI_LOG.md` 的整改提交一起入库
 
 ## 2. L1 的用法（不逐条记，README 有声明）
 
