@@ -1,5 +1,5 @@
 -- =====================================================================
---  演示数据「原地续命」脚本  sql/refresh-demo-date.sql
+--  演示数据「原地续命」脚本  db/refresh-demo-date.sql
 --
 --  和 init.sql 的区别：
 --    init.sql        删库重建，一切回到出厂状态（手工录入的数据会丢）；
@@ -13,7 +13,7 @@
 --        为避开平移过程中「A 先挪到 B 的位置、B 还没挪走」的瞬时冲突，
 --        先整体 +10000 天做中转，再统一减回来。
 --
---  用法：mysql -uroot -p123456 --default-character-set=utf8mb4 worklog < sql/refresh-demo-date.sql
+--  用法：mysql -uroot -p123456 --default-character-set=utf8mb4 worklog < db/refresh-demo-date.sql
 --        执行完重启 Tomcat（Druid 连接池里还是旧连接，虽不影响查询，重启更稳）。
 -- =====================================================================
 

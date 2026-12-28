@@ -19,7 +19,7 @@
 ### 2.1 初始化数据库
 
 ```bash
-mysql -uroot -p --default-character-set=utf8mb4 < sql/init.sql
+mysql -uroot -p --default-character-set=utf8mb4 < db/init.sql
 ```
 
 注意：
@@ -27,12 +27,16 @@ mysql -uroot -p --default-character-set=utf8mb4 < sql/init.sql
 - 脚本会先 `DROP DATABASE IF EXISTS worklog`，**会清空同名库**，演示环境再执行。
 - `--default-character-set=utf8mb4` 不能省，否则中文乱码。
 - 演示数据日期全部由 `CURDATE()` 相对生成，哪天导入就是哪天的数据，不存在“数据过期”。
-- 想保留手录数据、只把日期平移到今天：`mysql -uroot -p worklog < sql/refresh-demo-date.sql`。
+- 想保留手录数据、只把日期平移到今天：`mysql -uroot -p worklog < db/refresh-demo-date.sql`。
 - 演示账号密码为明文 `123456`，仅用于演示环境；生产必须换成加盐哈希。
 
 ### 2.2 配置数据库连接
 
-编辑 `src/main/resources/druid.properties`，按实际环境改这三项：
+仓库里不带 `druid.properties`（在 `.gitignore` 里），先复制模板再按实际环境改这三项：
+
+```bash
+cp src/main/resources/druid.properties.template src/main/resources/druid.properties
+```
 
 ```properties
 url=jdbc:mysql://<DB_HOST>:3306/worklog?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
@@ -80,7 +84,7 @@ node tools/qa/qa-sec.js
 node tools/qa/qa-daily.js
 ```
 
-逐条结果见 `docs/acceptance-2026-11-18.md`。
+逐条结果见 `docs/测试/验收报告-2026-11-18.md`。
 
 ## 3. Docker 备选路径
 

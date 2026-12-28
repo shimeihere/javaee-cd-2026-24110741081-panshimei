@@ -2,6 +2,14 @@
 
 企业日报、周报与项目看板。四类角色（员工 / 部门负责人 / 高管 / 管理员）各有独立工作台，把「谁没写、写得怎样、项目还剩几天」摆在一张屏上。
 
+| 项 | 内容 |
+|---|---|
+| 课程 | Java EE 及高级开发课程设计（2026） |
+| 题目 | 周览 Worklog · 企业日报周报与项目看板系统 |
+| 抽题编号 | 待补（以平台抽题记录为准） |
+| 作者 | 潘世梅 · 学号 24110741081 · 2024 级软件工程 2 班 |
+| 仓库 | `javaee-cd-2026-24110741081-panshimei` |
+
 | 登录 | 高管 · 数据看板 |
 |---|---|
 | ![登录](screenshots/00-登录页.png) | ![看板](screenshots/01-高管-数据看板.png) |
@@ -29,10 +37,10 @@
 
 ```bash
 # 1. 建库 + 灌演示数据（会先 DROP DATABASE worklog）
-mysql -uroot -p --default-character-set=utf8mb4 < sql/init.sql
+mysql -uroot -p --default-character-set=utf8mb4 < db/init.sql
 
-# 2. 改数据库密码
-vim src/main/resources/druid.properties
+# 2. 配置数据库连接（仓库里只有模板，复制一份再改）
+cp src/main/resources/druid.properties.template src/main/resources/druid.properties
 
 # 3. 打包
 mvn clean package -DskipTests
@@ -44,7 +52,7 @@ $CATALINA_HOME/bin/startup.sh
 
 访问 <http://localhost:8080/Worklog/>，未登录跳登录页。
 
-`--default-character-set=utf8mb4` 不能省，否则中文是乱码；`druid.properties` 里的密码是演示库的，真实项目应走外部配置。
+`--default-character-set=utf8mb4` 不能省，否则中文是乱码。`druid.properties` 被 `.gitignore` 排除了，仓库里只有 `druid.properties.template`，本地复制一份填上自己的密码就行；演示库默认是 `root / 123456`。
 
 ---
 
@@ -55,7 +63,7 @@ $CATALINA_HOME/bin/startup.sh
 | 方向 | 结果 | 说明 |
 |---|---|---|
 | 我部署对方 | 部分成功 | 构建、启动、登录与纳税人管理页正常；申报管理列表与新增返回 500 —— 对方 `sql/sys_taxpayer.sql` 的建表列名（`taxpayer_identify_no` / `company_name` / `legal_person` / `contact_phone`）与代码查询列名（`taxpayer_code` / `taxpayer_name` / `legal_person` / `phone`）不一致，且脚本未提供纳税人种子数据。记录见 [tax-management-system#1](https://github.com/funshunhui180/tax-management-system/issues/1) |
-| 对方部署本项目 | 成功 | 搭档在其本机 Windows 11 + JDK 11 + Tomcat 9.0.122 + MySQL 8 环境下，按 [DEPLOY.md](DEPLOY.md) 导入 `sql/init.sql` 建库、打包 WAR 放入 `webapps` 一次跑通，登录页访问正常；未修改任何源码，仅改本地 `druid.properties` 的数据库密码。记录见 [javaee-worklog#1](https://github.com/shimeihere/javaee-worklog/issues/1) |
+| 对方部署本项目 | 成功 | 搭档在其本机 Windows 11 + JDK 11 + Tomcat 9.0.122 + MySQL 8 环境下，按 [DEPLOY.md](DEPLOY.md) 导入 `db/init.sql` 建库、打包 WAR 放入 `webapps` 一次跑通，登录页访问正常；未修改任何源码，仅改本地 `druid.properties` 的数据库密码。记录见 [javaee-worklog#1](https://github.com/shimeihere/javaee-worklog/issues/1) |
 
 文档侧结论：`DEPLOY.md` 覆盖版本、建库、构建、启动、验证与四类失败分支，对方独立执行全程未卡住、未索取补充说明；工程在 JDK 11 运行时下同样可编译可跑通，`1.8` 字节码向下兼容成立。
 
@@ -63,7 +71,7 @@ $CATALINA_HOME/bin/startup.sh
 
 ## 测试账号
 
-密码统一 `123456`。
+演示账号密码统一是 `123456`。
 
 | 账号 | 姓名 | 角色 | 部门 | 落点 |
 |---|---|---|---|---|
@@ -122,11 +130,11 @@ $CATALINA_HOME/bin/startup.sh
 
 ## 演示数据不会过期
 
-`sql/init.sql` 里**没有一个写死的日期**：日报用 `DATE_SUB(CURDATE(), INTERVAL n DAY)` 生成，周报用 `WEEKDAY(CURDATE())` 反推本周一，项目起止也相对今天算。
+`db/init.sql` 里**没有一个写死的日期**：日报用 `DATE_SUB(CURDATE(), INTERVAL n DAY)` 生成，周报用 `WEEKDAY(CURDATE())` 反推本周一，项目起止也相对今天算。
 
 所以**哪一天导入，长出来的就是哪一天的数据** —— 本周已交、上周有缺交、一个项目超期 5 天落在时间轴左侧、其余分别还剩 14 / 30 / 60 天。clone 下来直接导库就有全套数据，不用手工改时间戳。
 
-库放久了想刷新：没手录数据就重跑 `init.sql`（会清空）；手录了不少就用 `mysql -uroot -p worklog < sql/refresh-demo-date.sql`，只把日期整体平移到今天，业务数据全保留（平移时先统一 +10000 天中转再减回，避免撞 `uk_user_date` 唯一键）。
+库放久了想刷新：没手录数据就重跑 `init.sql`（会清空）；手录了不少就用 `mysql -uroot -p worklog < db/refresh-demo-date.sql`，只把日期整体平移到今天，业务数据全保留（平移时先统一 +10000 天中转再减回，避免撞 `uk_user_date` 唯一键）。
 
 ### 归档项目在哪儿消失、在哪儿还在
 
@@ -199,15 +207,45 @@ $CATALINA_HOME/bin/startup.sh
 
 ---
 
+## AI 工具使用说明
+
+这个项目用了 WorkBuddy 内置的 AI 编程助手（客户端 5.11.3，模型 DeepSeek-V4.1-Flash 等）。实验一到三没怎么用，从实验四开始按课程的 L1 / L2 规则来：补全、报错解释、SQL 和 JSP 片段这类随手用；需求拆解、架构和数据库草案、业务规则、重构方案这些属于 L2，逐条记在 [`AI_LOG.md`](AI_LOG.md) 里。
+
+用到的地方主要是：代码补全和样板（DAO / JSP / CSS 片段）、看报错、SQL 草案、文档初稿和措辞。AI 给的东西我都对着代码核过字段、作用域、权限和业务规则，采纳还是拒绝由我决定，核心的规则、权限矩阵、统计口径和表结构是本人负责的。典型的拒绝有：改用 Spring Boot / MyBatis、内嵌 Tomcat / `jakarta.*`、字符串拼 SQL、每个 Servlet 里分散判角色、直接改搭档项目源码，原因都记在 `AI_LOG.md` 第 3 节。
+
+技术栈固定是 Java EE 8（`javax.servlet.*`）+ 外置 Tomcat 9 + JDK 8 + MySQL 8，没有用 `jakarta.*`、Spring、MyBatis 或内嵌容器。
+
+---
+
+## 课程设计文档
+
+| 文档 | 位置 |
+|---|---|
+| 需求规格说明书（用例图、用例描述、功能 / 非功能清单、验收标准） | [`docs/需求/需求规格说明书.md`](docs/需求/需求规格说明书.md) |
+| 架构设计说明书（分层图、模块职责、部署图、ADR） | [`docs/设计/架构设计说明书.md`](docs/设计/架构设计说明书.md) |
+| 数据库设计说明书（E-R、表结构、约束与索引） | [`docs/设计/数据库设计说明书.md`](docs/设计/数据库设计说明书.md) |
+| 接口清单（28 条路由的参数 / 返回 / 错误码） | [`docs/设计/接口清单.md`](docs/设计/接口清单.md) |
+| 测试用例集 / 测试报告 / 缺陷登记与回归记录 / 验收报告 | [`docs/测试/`](docs/测试) |
+| AI 协作记录 | [`AI_LOG.md`](AI_LOG.md) |
+| 部署说明 | [`DEPLOY.md`](DEPLOY.md) |
+
+---
+
 ## 目录结构
 
 ```
-Worklog/
+javaee-cd-2026-24110741081-panshimei/
 ├─ pom.xml                      # war 打包，finalName=Worklog，源码级别 1.8
+├─ README.md                    # 题目、技术栈、运行步骤、数据库初始化、目录说明、AI 声明
 ├─ DEPLOY.md                    # 从零部署步骤 + 配置覆盖 + 故障分支
-├─ sql/init.sql                 # 建库 + 8 张表 + 演示数据（日期全部相对 CURDATE()）
-├─ sql/refresh-demo-date.sql    # 只平移日期，不动业务数据
-├─ docs/                        # 逐条验收记录
+├─ AI_LOG.md                    # AI 协作记录（L2 逐条：时间/工具/目的/提示要点/产出/采纳与修改）
+├─ db/
+│  ├─ init.sql                  # 建库 + 8 张表 + 演示数据（日期全部相对 CURDATE()）
+│  └─ refresh-demo-date.sql     # 只平移日期，不动业务数据
+├─ docs/
+│  ├─ 需求/需求规格说明书.md
+│  ├─ 设计/架构设计说明书.md、数据库设计说明书.md、接口清单.md
+│  └─ 测试/测试用例集.md、测试报告.md、缺陷登记与回归记录.md、验收报告-2026-11-18.md
 ├─ screenshots/                 # 各角色页面实拍
 ├─ tools/qa/                    # 接口级验收脚本（Node，需 Tomcat 在跑）
 ├─ reports/                     # 课程实验报告，8 份 docx
@@ -218,7 +256,7 @@ Worklog/
    │  ├─ filter/                # EncodingFilter / AuthFilter / FormTokenFilter
    │  ├─ servlet/               # 28 个 Servlet，按模块分包
    │  └─ util/                  # JDBCUtils / DateUtils / Web / RoleRouter / CalendarBuilder / Rhythm
-   ├─ resources/               # druid.properties（连接配置）+ druid.properties.template（部署模板）
+   ├─ resources/               # druid.properties.template（部署模板）；本地的 druid.properties 不入库
    └─ webapp/
       ├─ login.jsp  apply.jsp
       ├─ css/  js/  fonts/      # 全站手写样式、本地 echarts、离线字体
@@ -264,7 +302,7 @@ node tools/qa/qa-sec.js     # 越权与拦截
 node tools/qa/qa-daily.js   # 日报全状态流转
 ```
 
-断言的是 HTTP 状态码 + 响应内容片段，不是「肉眼看着对」。逐条记录在 [`docs/acceptance-2026-11-18.md`](docs/acceptance-2026-11-18.md)，包括三个「修复前是错的」用例。
+断言的是 HTTP 状态码 + 响应内容片段，不是「肉眼看着对」。逐条记录在 [`docs/测试/验收报告-2026-11-18.md`](docs/测试/验收报告-2026-11-18.md)，包括三个「修复前是错的」用例。
 
 ---
 
