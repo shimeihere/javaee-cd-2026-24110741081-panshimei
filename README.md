@@ -18,7 +18,11 @@
 |---|---|
 | ![我的看板](screenshots/15-员工-我的看板.png) | ![日报填报](screenshots/08-员工-填写日报.png) |
 
-其余实拍在 [`screenshots/`](screenshots)：汇总中心下钻、负责人催报、日报日历、管理员四张后台表、403 越权拦截。
+| 部门负责人 · 工作台 | 部门负责人 · 跨周解锁（汇总下钻） |
+|---|---|
+| ![负责人工作台](screenshots/03-负责人-工作台.png) | ![跨周解锁](screenshots/06-负责人-跨周解锁.png) |
+
+其余实拍在 [`screenshots/`](screenshots)：高管汇总中心、负责人催报、日报日历、管理员四张后台表、403 越权拦截。
 
 ![Java](https://img.shields.io/badge/Java-8-007396?logo=openjdk&logoColor=white)
 ![Servlet](https://img.shields.io/badge/Servlet-4.0-C7202C)
@@ -36,8 +40,12 @@
 需要 JDK 8、Maven 3.6+、MySQL 5.7/8.x、**Tomcat 9**（10 起改用 `jakarta.servlet`，本工程是 `javax.servlet`）。完整部署步骤、配置覆盖方式与故障分支见 [DEPLOY.md](DEPLOY.md)。
 
 ```bash
-# 1. 建库 + 灌演示数据（会先 DROP DATABASE worklog）
-mysql -uroot -p --default-character-set=utf8mb4 < db/init.sql
+# 1. 建库 + 灌演示数据（会先 DROP DATABASE worklog；演示库账号 root / 123456）
+mysql -uroot -p123456 --default-character-set=utf8mb4 < db/init.sql
+# 不想把密码敲在命令行上，就改用 mysql -uroot -p --default-character-set=utf8mb4 < db/init.sql，执行时会提示输入
+
+# 1.1 导完自查：8 张表、12 个用户
+mysql -uroot -p123456 worklog -e "show tables; select count(*) from sys_user;"
 
 # 2. 配置数据库连接（仓库里只有模板，复制一份再改）
 cp src/main/resources/druid.properties.template src/main/resources/druid.properties
