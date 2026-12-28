@@ -267,7 +267,7 @@ javaee-cd-2026-24110741081-panshimei/
    ├─ resources/               # druid.properties.template（部署模板）；本地的 druid.properties 不入库
    └─ webapp/
       ├─ login.jsp  apply.jsp
-      ├─ css/  js/  fonts/      # 全站手写样式、本地 echarts、离线字体
+      ├─ css/  js/  fonts/      # 全站手写样式、离线字体；js 里的 echarts.min.js 是早期遗留，看板图由后端算坐标输出 SVG，页面没引用它
       └─ WEB-INF/
          ├─ web.xml             # 3 个过滤器 + 28 个 Servlet + 错误页 + jsp-config
          └─ views/              # workbench/ mine/ report/ weekly/ summary/ board/ message/ profile/ admin/
