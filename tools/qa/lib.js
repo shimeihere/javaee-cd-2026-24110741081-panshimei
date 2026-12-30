@@ -1,5 +1,5 @@
 const http = require('http');
-const BASE = { host:'127.0.0.1', port:8080 };
+const BASE = { host:'127.0.0.1', port:Number(process.env.QA_PORT || 8080) };
 function jar(){ return { c:{} }; }
 function cookieStr(j){ return Object.entries(j.c).map(([k,v])=>k+'='+v).join('; '); }
 function req(j, path, method='GET', body=null, headers={}) {
@@ -20,7 +20,8 @@ function req(j, path, method='GET', body=null, headers={}) {
   });
 }
 function token(html){ const m=/name="_token"\s+value="([^"]*)"/.exec(html); return m?m[1]:null; }
-function login(user, pass='123456'){
+const DEFAULT_PASSWORD = '123456';
+function login(user, pass=DEFAULT_PASSWORD){
   return (async()=>{
     const j = jar();
     const g = await req(j, '/login');
@@ -29,4 +30,4 @@ function login(user, pass='123456'){
     return { j, status:p.s, loc:p.h.location||'', body:p.body };
   })();
 }
-module.exports = { req, login, token, jar };
+module.exports = { req, login, token, jar, DEFAULT_PASSWORD };
