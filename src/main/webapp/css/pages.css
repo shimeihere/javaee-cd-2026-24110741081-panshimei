@@ -3194,6 +3194,7 @@ position: relative;
   padding: 0;
   overflow-x: auto;
   overflow-y: hidden;
+  touch-action: pan-y;   /* 横向拖拽交给 Pointer Events，纵向仍允许页面滚动 */
   cursor: grab;
   scrollbar-width: thin;
   scrollbar-color: rgba(63, 74, 90, 0.18) transparent;
