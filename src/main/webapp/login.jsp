@@ -37,6 +37,8 @@
         <%-- 右：表单，360px 宽，整块在栏内垂直居中 --%>
         <section class="lgs-panel">
             <form class="lgs-form" action="${ctx}/login" method="post" autocomplete="on">
+                <%-- 被 AuthFilter 拦下来的原地址；只允许站内相对路径，LoginServlet 会再校验一次 --%>
+                <input type="hidden" name="next" value="${fn:escapeXml(empty next ? param.next : next)}">
                 <p class="lgs-eyebrow">Sign in</p>
                 <h1 class="lgs-h1">欢迎回来</h1>
 

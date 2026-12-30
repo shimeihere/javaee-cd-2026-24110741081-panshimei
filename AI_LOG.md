@@ -54,7 +54,7 @@
 - 问了什么：按 URL 前缀给一张「模块 → 允许角色」的表，再说下数据范围怎么从 session 来。
 - 给出来的东西：建议每个 Servlet 里面自己 `if` 判断角色。
 - 采纳和改动：没按它说的分散写，改成 `AuthFilter.MODULE_ROLES` 一张表加 `BaseServlet.deptScope()`；管理员特意排除在业务模块之外；`Summary*` 遇到跨部门请求直接 403。验证在 `qa-sec.js` 和 `qa-mine.js`。
-- 涉及文件：`src/main/java/com/example/report/filter/AuthFilter.java`（`MODULE_ROLES` 第 60~71 行、403 页面第 200~220 行）、`servlet/BaseServlet.java`（`deptScope()`）、`servlet/SummaryUnlockServlet.java`（负责人二次校验）、`tools/qa/qa-sec.js`、`tools/qa/qa-mine.js`。
+- 涉及文件：`src/main/java/com/example/report/filter/AuthFilter.java`（`MODULE_ROLES` 第 66~73 行、403 页面 `writeForbidden` 第 236 行起）、`servlet/BaseServlet.java`（`deptScope()`）、`servlet/SummaryUnlockServlet.java`（负责人二次校验第 42~43、65~67 行）、`tools/qa/qa-sec.js`、`tools/qa/qa-mine.js`。
 - 权限相关的测试用例（`docs/测试/测试用例集.md`）：TC-SEC-01（无令牌 POST 被拦）、TC-SEC-02（直访 WEB-INF 被拒）、TC-SEC-03（登出后访问受保护页）、TC-SEC-08（越权角色 403）、TC-SEC-09（越权数据范围 403）、TC-SEC-10（负责人改 URL 换部门只看本部门）、TC-M-03（高管 / 管理员进 `/mine` 403）。脚本对应 `qa-sec.js` 和 `qa-mine.js`。
 - 对应提交：`feat(init): 初始化周览 Worklog 企业日报周报与项目看板系统（JavaEE 版）`
 
@@ -134,10 +134,33 @@
 - 工具：WorkBuddy
 - 目的：把 A-13 里登记为遗留的两处改掉，并补上跨周解锁的「解锁后」截图。
 - 改动：`AuthFilter` 拿到 session 里的 `loginUser` 后按 userId 调 `UserDao.findById` 重查，账号不存在或 `status = STATUS_DISABLED` 就 `invalidate()` 并 302 回 `/login.jsp`，否则用新查到的 `User` 做角色判定并回写 session（D-16）；`ReportUnlock.unlock` 改用 `DailyReportDao.executeInTransaction` 把退回草稿、写 `UNLOCK_REPORT` 审计、发站内信包在同一个事务里，任一步异常整体回滚并返回 `unlock_fail`（D-17）；`flash.jspf` 的 `unlock_fail` 文案补「或系统繁忙」；新增解锁后截图 `screenshots/06b-负责人-跨周解锁后.png`（王帆明细 6 份 46.5 h → 5 份 38.5 h）。
-- 验证：`qa-fix`、`qa-mine`、`qa-sync`、`qa-sec`、`qa-daily`、`qa-weekly` 在重灌 `db/init.sql` 后复跑；双会话实测改角色、禁用均下一请求生效；故障注入（临时让站内信写入抛异常）确认库里 `status` 仍为 1、无审计、无消息；恢复代码后复跑正常。
+- 验证：`qa-fix`、`qa-mine`、`qa-sync`、`qa-sec`、`qa-daily`、`qa-weekly` 在重灌 `db/init.sql` 后复跑；双会话实测改角色、禁用均下一请求生效；故障注入（临时让站内信写入抛异常）确认库里 `status` 仍为 1、无审计、无消息；恢复代码后复跑正常。第 3 轮补的 `qa-unlock.js` 已把解锁正常路径、重复解锁、本周、缺 id、越权 403 写成 22 条自动断言，不再依赖手工点。
 - 文档同步：数据库 §4（解锁事务、禁用会话）、架构 §3.2 / §3.11、缺陷登记（D-16 / D-17 关闭）、回归记录、README 06b 图注、`demo/script.md`、测试报告 2.4。
 - 说明：A-13 里「解锁三件事没有包事务」是当时对代码的如实记录；本次改完之后该描述已过时，以本条和数据库 §4 为准，A-13 原文保留不改。
 - 对应提交：`fix(filter)`、`fix(unlock)`、`docs(设计)`、`docs(test)`、`docs(readme)`、`docs(ai_log)`，见 `feature/r3-code-fix`
+
+### A-15 第 3 轮评语整改：密码加盐、安全响应头、登录回跳、拖拽边界（2026-12-30，课程设计第 3 轮）
+
+- 工具：WorkBuddy（同一次会话）
+- 目的：老师第 3 轮评语指出密码明文存储、未登录跳转丢原地址、缺少安全响应头、时间轴拖拽边界等问题；逐条核对源码后，把成立的改掉，不成立的写清依据。
+- 提示要点：保持 Java EE 8 基线、不加依赖；密码哈希用 JDK 自带的 `SecretKeyFactory`；先给方案再改代码；每改一处补对应断言脚本；文档行号以改后代码为准。
+- 产出：
+  - `util/Password.java`：PBKDF2WithHmacSHA1、65536 次迭代、16 字节盐、256 位输出，`hash` / `verify`，`verify` 用 `MessageDigest.isEqual` 且兼容无前缀旧值；`UserDao` 写入统一走 `hash`；`LoginServlet`、`ProfileServlet` 改用 `verify`；登录与改密后清空 session 里的密码；`db/init.sql` 12 个账号改为哈希、`password` 列改 `VARCHAR(255)`。
+  - `filter/SecurityHeadersFilter.java`：统一写 `nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: same-origin`、`Cache-Control: no-store`、CSP；`web.xml` 过滤器链变四个。
+  - `AuthFilter.loginUrl` + `LoginServlet.isSafeNext` + `login.jsp` 隐藏域：仅 GET 带 `next`，登录后校验站内路径再回跳，拒绝 `//`、协议、反斜杠、控制字符、`/login` `/logout` `/apply` 前缀和超长值。
+  - `mine/index.jsp` 内联拖拽脚本补 `maxScroll()` 钳制、指针捕获、溢出判断；`.mtl__rail` 补 `touch-action: pan-y`。
+  - 脚本：新增 `qa-unlock.js`（22 条），把 `qa-sec.js` 重写为 48 条断言（含安全头、回跳、改密、XSS 多载荷），`qa-sync.js` 扩到 21 条（CSV 与全表哈希断言），`lib.js` 抽出 `DEFAULT_PASSWORD`。
+- 采纳和改动：两个方案没采用——一是引 BCrypt 第三方库，要多一个依赖、超出课程基线，JDK 自带的 `PBKDF2WithHmacSHA1` 已经够；二是在 `EncodingFilter` 里统一做 HTML 转义，会把已写好的 `c:out` 转义变成二次转义（正文里的 `<` 会变成 `&amp;lt;`），所以转义仍留在 JSP 输出层（139 处 `c:out`），安全头单独放一个过滤器。`isSafeNext` 只判 `startsWith("/")` 会放过 `//evil.com`，所以补了协议、反斜杠、控制字符、`/login` `/logout` `/apply` 前缀和长度几条。
+- 验证：重导 `db/init.sql` 后跑 7 组脚本，`qa-sec` 48/48、`qa-sync` 21/21、`qa-unlock` 22/22，其余全部通过；另用 Python `hashlib.pbkdf2_hmac` 生成同一哈希给 Java `Password.verify` 交叉校验为真。
+- 文档同步：需求 §2/§5/§7/§8、架构 3.12~3.14 与 4.3/4.4、数据库表结构与 §6、接口清单 0.1/0.2/6.5 与新接口行、测试用例集、测试报告、缺陷记录 D-18 ~ D-20、README、DEPLOY、`demo/script.md`。
+- 对应提交：见 `feature/r4-final-quality` 的 `feat(security)`、`feat(auth)`、`fix(mine)`、`test(qa)` 与 `docs(...)` 若干条
+
+### A-16 安全与解锁断言的补法（2026-12-30 补记）
+
+- 目的：第 3 轮要的是「拿得出验证」，不是只在文档里写一句「已修复」。
+- 怎么补的：`qa-unlock.js` 直接查库取跨周 / 本周 / 外部门已提交日报，用 `_token` 走真实 POST，断言响应码、`text/plain` 响应体、`daily_report.status`、审计条数、站内信条数；`qa-sec.js` 改成 PASS/FAIL 计数，每项带实测值，失败时能看到响应摘要；`qa-sync.js` 用 `select count(*)` 断言 12 个账号全部是 `pbkdf2%`。
+- 采纳和改动：哈希串每次都带新随机盐，没法硬编码整串做断言；脚本只断言 `password LIKE 'pbkdf2%'`、列长 87、以及改密后旧密码失败 / 新密码成功，既稳定又能证明走的是加盐校验。
+- 对应提交：`test(qa)` 与 `docs(test)`，随 `feature/r4-final-quality` 入库
 
 ## 2. L1 的用法（不逐条记，README 有声明）
 

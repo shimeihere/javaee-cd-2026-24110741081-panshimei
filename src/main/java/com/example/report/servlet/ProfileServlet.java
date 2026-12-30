@@ -7,6 +7,7 @@ import com.example.report.dao.UserDao;
 import com.example.report.entity.AuditLog;
 import com.example.report.entity.User;
 import com.example.report.util.DateUtils;
+import com.example.report.util.Password;
 import com.example.report.util.Web;
 
 import javax.servlet.ServletException;
@@ -57,7 +58,9 @@ public class ProfileServlet extends BaseServlet {
             redirect(req, resp, "/profile?msg=blank");
             return;
         }
-        if (!sessionUser.getPassword().equals(oldPwd)) {
+        // 会话里的 User 不带密码（登录后和每次请求都由过滤器置空），旧密码必须回库对照哈希校验
+        User current = userDao.findById(sessionUser.getId().longValue());
+        if (current == null || !Password.verify(oldPwd, current.getPassword())) {
             redirect(req, resp, "/profile?msg=oldwrong");
             return;
         }
@@ -69,8 +72,8 @@ public class ProfileServlet extends BaseServlet {
             redirect(req, resp, "/profile?msg=mismatch");
             return;
         }
-        userDao.updatePassword(sessionUser.getId().longValue(), newPwd);
-        sessionUser.setPassword(newPwd);   // session 里同步，避免连续改两次被判"旧密码错误"
+        userDao.updatePassword(sessionUser.getId().longValue(), newPwd);   // Dao 内部做加盐哈希
+        sessionUser.setPassword(null);   // 会话里不留密码（明文或哈希都不留）
 
         AuditLog log = new AuditLog();
         log.setOperatorId(sessionUser.getId());

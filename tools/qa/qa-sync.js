@@ -4,10 +4,10 @@
  *
  * node tools/qa/qa-sync.js
  */
-const { req, login, token } = require('./lib.js');
+const { req, login, token, DEFAULT_PASSWORD } = require('./lib.js');
 const { execSync } = require('child_process');
 const MYSQL = '"C:/Program Files/MySQL/MySQL Server 9.7/bin/mysql.exe"';
-const q = s => execSync(`${MYSQL} -uroot -p123456 --default-character-set=utf8mb4 -N -e "USE worklog; ${s}"`,
+const q = s => execSync(`${MYSQL} -uroot -p${DEFAULT_PASSWORD} --default-character-set=utf8mb4 -N -e "USE worklog; ${s}"`,
   { encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'] }).trim();
 const strip = h => h.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<[^>]*>/g, '\n')
   .split('\n').map(s => s.trim()).filter(Boolean);
@@ -20,7 +20,7 @@ const ok = (name, cond, extra) => {
 const find = (lines, kw) => lines.filter(l => l.includes(kw));
 
 (async () => {
-  const D = execSync(`${MYSQL} -uroot -p123456 -N -e "SELECT CURDATE()"`,
+  const D = execSync(`${MYSQL} -uroot -p${DEFAULT_PASSWORD} -N -e "SELECT CURDATE()"`,
     { encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'] }).trim();
 
   // 王帆今天的日报在种子里是「草稿」，正是这条用例要的状态（李悦看得到未交）。
@@ -41,10 +41,11 @@ const find = (lines, kw) => lines.filter(l => l.includes(kw));
     }
   };
 
-  const li = await login('liyue', '123456');
-  const bo = await login('boss', '123456');
+  const li = await login('liyue', DEFAULT_PASSWORD);
+  const bo = await login('boss', DEFAULT_PASSWORD);
   ok('李悦登录落点 /summary', li.status === 302 && /summary/.test(li.loc), li.loc);
   ok('高管登录落点 /board', bo.status === 302 && /board/.test(bo.loc), bo.loc);
+  ok('sys_user 密码均为 PBKDF2 哈希（无明文）', q("SELECT COUNT(*) FROM sys_user WHERE password NOT LIKE 'pbkdf2%'") === '0');
 
   // 1. 先造出「王帆没交」的状态
   q("DELETE FROM daily_report WHERE user_id=(SELECT id FROM sys_user WHERE username='wangfan') AND report_date=CURDATE();");
@@ -65,7 +66,7 @@ const find = (lines, kw) => lines.filter(l => l.includes(kw));
     new RegExp('王帆[\\s\\S]{0,80}?' + expectBefore.replace('/', '\\/')).test(strip(smBefore).join(' ')));
 
   // 2. 王帆提交
-  const wf = await login('wangfan', '123456');
+  const wf = await login('wangfan', DEFAULT_PASSWORD);
   const ed = await req(wf.j, '/report/edit');
   const sv = await req(wf.j, '/report/save', 'POST',
     `_token=${token(ed.body)}&reportDate=${D}`
@@ -91,6 +92,17 @@ const find = (lines, kw) => lines.filter(l => l.includes(kw));
   // 4. 消息中心不能出现「人名 + 没交」这种会过期的硬编码
   const msg = strip((await req(li.j, '/message')).body).join(' ');
   ok('消息中心没有「王帆的日报还是草稿」这类过期文案', !/王帆的日报还是草稿/.test(msg));
+
+  // 4b. 汇总导出 CSV：UTF-8 + BOM、text/csv、中文表头、王帆行
+  const csv = await req(bo.j, `/summary?dim=user&from=${D}&to=${D}&export=csv`);
+  const csvBody = csv.body;
+  ok('CSV 导出 200 且 Content-Type 为 text/csv;charset=UTF-8',
+    csv.s === 200 && /text\/csv;\s*charset=UTF-8/i.test(csv.h['content-type'] || ''), `${csv.s} ${csv.h['content-type'] || ''}`);
+  ok('CSV 带 attachment 下载头', /attachment;\s*filename="summary-user-/.test(csv.h['content-disposition'] || ''), csv.h['content-disposition'] || '');
+  ok('CSV 以 UTF-8 BOM 开头', csvBody.charCodeAt(0) === 0xFEFF, 'first=' + csvBody.charCodeAt(0));
+  ok('CSV 表头包含中文列名', csvBody.includes('维度,名称,说明,人数,应提交,已提交,提交率,总工时,人均工时'));
+  const wfRow = (csvBody.split(/\r?\n/).find(l => l.includes('"王帆"')) || '');
+  ok('CSV 含王帆当天数据行' + (weekend ? '' : '（100%）'), weekend ? !!wfRow : /100%/.test(wfRow), wfRow.slice(0, 90));
 
   // 5. 还原成跑之前的样子（王帆仍是草稿），别把后面的用例带崩
   //    跑之前如果没有这一行（比如上一条用例刚删掉），还原成「没有记录」也是对的

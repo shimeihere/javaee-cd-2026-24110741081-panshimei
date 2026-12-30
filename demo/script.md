@@ -64,7 +64,7 @@ mysql -uroot -p worklog < db/refresh-demo-date.sql
    - 管理员 `/admin/audit` 多一条 `UNLOCK_REPORT` 审计；
    - `wangfan` 的消息中心多一条「日报已解锁，可重新编辑」；
    - 切回 `wangfan` 打开那天的 `/report/edit`，表单变成可编辑，改完可以重新提交。
-5. 补充一句：高管能看全公司明细，但没有解锁权，直接 POST `/summary/unlock` 会被 `SummaryUnlockServlet` 第 42 行挡成 403。
+5. 补充一句：高管能看全公司明细，但没有解锁权，直接 POST `/summary/unlock` 会被 `SummaryUnlockServlet` 第 42~43 行挡成 403 `noperm`；员工同样 403；负责人传外部门日报 id 也会在同文件第 65~67 行被挡成 403。
 
 ### 5:30–7:00 高管：全公司汇总
 
@@ -85,7 +85,24 @@ mysql -uroot -p worklog < db/refresh-demo-date.sql
 
 1. 换 `wangfan` 访问 `/admin/users` 或 `/summary`，返回 403 页，页面上写明这个模块对哪些角色开放、当前角色是什么。
 2. 断网后刷新 `/board`，图表仍能显示（字体、样式、脚本都在本地）。
-3. 收尾点一下实现：三个过滤器 `EncodingFilter → AuthFilter → FormTokenFilter`；权限在 `AuthFilter.MODULE_ROLES` 一张表；数据范围从 session 取；事务在 `BaseDao` 用 `ThreadLocal`；统计口径在 `Rhythm` 和 `StatsDao`；测试和文档索引在 README。
+3. 收尾点一下实现：四个过滤器 `EncodingFilter → SecurityHeadersFilter → AuthFilter → FormTokenFilter`；权限在 `AuthFilter.MODULE_ROLES` 一张表；数据范围从 session 取；事务在 `BaseDao` 用 `ThreadLocal`；统计口径在 `Rhythm` 和 `StatsDao`；密码校验在 `util/Password`（PBKDF2WithHmacSHA1 加盐哈希）；测试和文档索引在 README。
+
+## 2.1 异常场景演练（被问到再点，不占主线时间）
+
+| 场景 | 操作 | 预期 |
+|---|---|---|
+| 未登录访问深链接 | 退出后直接打开 `/Worklog/workbench?foo=1` | 跳到 `/login.jsp?next=%2Fworkbench%3Ffoo%3D1`，登录后回到原地址 |
+| 伪造 `next` | 把地址改成 `/login.jsp?next=https://evil.example/x` 或 `//evil.example/x` 再登录 | 不跳外站，落回角色首页 |
+| 越权路径 | `wangfan` 打开 `/summary`、`/admin/users` | 403 页写明允许角色与当前角色 |
+| 表单令牌 | 用脚本不带 `_token` 直接 POST `/admin/depts` 或 `/summary/unlock` | 403 |
+| 跨部门解锁 | `liyue` 用接口 POST 一个其他部门的日报 id | 403 `noperm`，记录状态不变 |
+| 高管解锁 | `boss` 打开 `/summary` 明细没有「解锁修改」按钮，直接 POST 解锁 | 403 `noperm` |
+| 重复提交 | 同一天再提交一次日报 | 302 `msg=locked`，内容不被覆盖 |
+| 跨周撤回 | 对上周已提交日报点撤回 | 302 `msg=weeklocked`，记录仍为已提交 |
+| 更早周报撤回 | 对两周前周报点撤回 | 302 `msg=weeklylocked`，状态不变 |
+| 改密旧密码错 | `/profile` 旧密码故意填错 | 回页面提示，密码不变 |
+| 禁用账号 | 管理员禁用某账号，对方已登录页面点任意链接 | 下一请求即被踢回登录页 |
+| 访问 WEB-INF | 直接请求 `/WEB-INF/web.xml` | 404 |
 
 ## 3. 解锁前后对照
 
@@ -103,7 +120,13 @@ mysql -uroot -p worklog < db/refresh-demo-date.sql
 | 为什么没有 `service` 层？ | 项目规模小，业务判断在 Servlet、跨表写在 DAO 事务、共用规则在 `util`；`ReportUnlock` 两个入口共用，留在 `util`，详见架构设计 3.11 |
 | 图表用什么库？ | 不用库；`BoardServlet` 算坐标输出内联 SVG，环形半径 66、周长 414.69，柱宽 `min(18, slot*0.34)` |
 | 演示数据过期了吗？ | 不会，`db/init.sql` 的日期都相对 `CURDATE()` 生成；库放久了用 `db/refresh-demo-date.sql` 平移日期 |
-| 密码为什么是明文？ | 演示约定，README 和测试报告 R-01 都写了，生产换 BCrypt / PBKDF2 加盐 |
+| 密码怎么存的？ | `util/Password` 用 PBKDF2WithHmacSHA1，65536 次迭代、16 字节随机盐、256 位输出，存成 `pbkdf2$sha1$65536$盐$哈希`；登录和改密都调 `verify` 做常量时间比较；会话里 `password` 置空。演示账号的初始密码仍是「用户名 + 统一初始密码」，答辩可现场跑 `Password.main` 生成哈希对比库里那一列 |
+| 为什么不用 MD5 / 自己拼盐？ | MD5 太快且加盐容易拼错（盐要随机、每个账号不同、比较要常量时间）；PBKDF2 是 JDK 自带 `SecretKeyFactory` 的标准 KDF，不引第三方依赖，和 Java EE 8 基线不冲突 |
+| 未登录为什么能回到原页面？ | `AuthFilter.loginUrl` 只对 GET 拼 `?next=`，`LoginServlet.isSafeNext` 只放行 `/` 开头、非 `//`、无反斜杠 / 控制字符、不以 `/login` `/logout` `/apply` 开头的站内路径，长度 ≤512；不合法就回落角色首页，防开放重定向 |
+| 安全响应头为什么单独一个过滤器、不在 `EncodingFilter` 里做？ | 职责分开：编码只管字符集；安全头集中在一个 `SecurityHeadersFilter` 里、在 `AuthFilter` 之前执行，302 与登录页也能带上；`EncodingFilter` 不做转义，XSS 靠 `c:out` 输出转义（139 处）兜底，避免二次转义破坏正文 |
+| 日报状态校验怎么验证的？ | `qa-daily.js` 覆盖保存 / 提交 / 重复提交 / 撤回 / 跨周撤回，断言 302 的 `msg` 和库里 `status`；更新 SQL 带 `status=0` 条件看受影响行数，`qa-unlock.js` 再验证解锁与重复解锁 |
+| 为什么拒 Spring Boot？ | 课程基线是 Java EE 8 + 外置 Tomcat 9 + `javax.servlet`，引框架会绕开 Servlet 生命周期、Filter 链、JDBC 关资源这些考点，见 `AI_LOG.md` A-02 和第 3 节 |
+| `/weekly/list` 还在吗？ | 还在，`WeeklyListServlet` 只做重定向：把旧地址 `/weekly/list?status=` 转成 `/mine?tab=weekly&st=done|draft#records`，周报列表已并入我的看板，不再维护第二套界面 |
 | 为什么管理员看不到日报？ | 有意设计：管理员只管组织关系，业务内容对管理员关闭（`AuthFilter` 里 `/admin` 之外全 403） |
 
 ## 5. 演示后复位

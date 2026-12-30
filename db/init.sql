@@ -4,7 +4,7 @@
 --  说明：
 --    1. 本脚本可重复执行（先删库再建库），共 8 张表 + 演示数据；
 --    2. 演示数据的日期全部用 CURDATE() 相对生成，任何时候导入都像"最近几天"；
---    3. 密码为明文 123456，仅课程演示（生产必须换成加盐哈希）；
+--    3. 密码为 PBKDF2WithHmacSHA1 加盐哈希（每用户 16 字节随机盐，见 util/Password.java）；
 --    4. 与原型（Spring Boot + Vue 版）的 schema.sql 表结构保持一致，
 --       字段命名差异：created_at / updated_at（原型为 create_time / update_time）。
 --  用法：mysql -uroot -p < init.sql
@@ -36,7 +36,7 @@ CREATE TABLE department (
 CREATE TABLE sys_user (
     id         BIGINT      NOT NULL AUTO_INCREMENT COMMENT '主键',
     username   VARCHAR(32) NOT NULL                COMMENT '登录名',
-    password   VARCHAR(64) NOT NULL                COMMENT '密码（演示期明文）',
+    password   VARCHAR(255) NOT NULL                COMMENT '密码：PBKDF2WithHmacSHA1 加盐哈希（pbkdf2$sha1$迭代$盐$哈希）',
     real_name  VARCHAR(32) NOT NULL                COMMENT '真实姓名',
     role       VARCHAR(16) NOT NULL                COMMENT '角色',
     dept_id    BIGINT      DEFAULT NULL            COMMENT '所属部门，高管/管理员可为空',
@@ -167,23 +167,23 @@ INSERT INTO department (id, parent_id, dept_name, sort_order) VALUES
     (4,  1, '市场运营部', 3),
     (21, 1, '质量保障部', 4);
 
--- 用户：12 个账号，密码统一 123456
+-- 用户：12 个账号，初始密码统一（库中存 PBKDF2 加盐哈希，明文只在登录时校验）
 -- 注：zhouxin 曾被管理员停用，后又在「账号编辑 - 账号状态」里启用（见 sys_audit_log 的 ENABLE_USER）。
 -- 停用 / 启用是管理员随时可做的正常操作，停用后该账号立即无法登录，不需要改代码、也不需要重启
 INSERT INTO sys_user (id, username, password, real_name, role, dept_id, status) VALUES
-    (1,  'admin',    '123456', '张启明', 'ADMIN',       NULL, 0),
-    (2,  'liyue',    '123456', '李悦',   'DEPT_LEADER', 2,    0),
-    (3,  'chenxi',   '123456', '陈曦',   'DEPT_LEADER', 3,    0),
-    (4,  'wangfan',  '123456', '王帆',   'EMPLOYEE',    2,    0),
-    (5,  'zhaolin',  '123456', '赵琳',   'EMPLOYEE',    2,    0),
-    (6,  'sunqi',    '123456', '孙琪',   'EMPLOYEE',    3,    0),
-    (7,  'zhouyang', '123456', '周洋',   'EMPLOYEE',    3,    0),
-    (8,  'zhouxin',  '123456', '周欣',   'EMPLOYEE',    4,    0),
-    (9,  'boss',     '123456', '周明远', 'EXECUTIVE',   NULL, 0),
-    (60, 'yulan',    '123456', '于岚',   'DEPT_LEADER', 21,   0),
-    (61, 'chenjia',  '123456', '陈嘉',   'EMPLOYEE',    21,   0),
+    (1,  'admin',    'pbkdf2$sha1$65536$HD2LSupcLcPriHyL5yIN9w==$BL+TYMBFdJwAgRkH4XWzz5TJ/NWRYw+hjAADQnerFd8=', '张启明', 'ADMIN',       NULL, 0),
+    (2,  'liyue',    'pbkdf2$sha1$65536$1Y2APH3bFVHEm7RWoBbsZQ==$QZkQ5wsfguu9GB409n9uKiZ7LZeb4hhD2gPSjmjU7Ic=', '李悦',   'DEPT_LEADER', 2,    0),
+    (3,  'chenxi',   'pbkdf2$sha1$65536$gBkWwcAgVy4b6NadR7vBDA==$rFbe93bDTdg2WJbw5E/hmrFferhzaZuPu+G2J766I+E=', '陈曦',   'DEPT_LEADER', 3,    0),
+    (4,  'wangfan',  'pbkdf2$sha1$65536$3dmVM82DQlyJj076nsXzuA==$huhEP/prl2AcMyMYSilIyXVgomgUU9A4RB8Vc1ZOoSs=', '王帆',   'EMPLOYEE',    2,    0),
+    (5,  'zhaolin',  'pbkdf2$sha1$65536$Ib7NmPprHmbnje6an+HFOw==$3qInlUHR5BrEESjLooyqnUwZ+EmZC+dvhfUxqnCtjNs=', '赵琳',   'EMPLOYEE',    2,    0),
+    (6,  'sunqi',    'pbkdf2$sha1$65536$7BgYY6xY6jhq5DjSgswU7g==$yE1ONZs3kUf2nNzyUsEd2oH15pOXV57jWcIp5y51bW0=', '孙琪',   'EMPLOYEE',    3,    0),
+    (7,  'zhouyang', 'pbkdf2$sha1$65536$YOSdVyHMk0aAKJGUtlDIEQ==$P+nKB7emEaZu16fy1FC0epN5BPfgXbiodKrvmMGYAzo=', '周洋',   'EMPLOYEE',    3,    0),
+    (8,  'zhouxin',  'pbkdf2$sha1$65536$khvUrxvFGKh2cW1IV9dpFg==$Brn0cf1/YJx3tvlEjCJ0coIEYSGBWlBaBdb0rwqQqE0=', '周欣',   'EMPLOYEE',    4,    0),
+    (9,  'boss',     'pbkdf2$sha1$65536$IaTLYKWHRe3oAJBfVQ6bzA==$T4OqrTF5lt1dWI7M7z2FzYGvfhJBysgN3Qozp2vJbuQ=', '周明远', 'EXECUTIVE',   NULL, 0),
+    (60, 'yulan',    'pbkdf2$sha1$65536$yJebTWJXNS+v7mBx6idhpg==$PbKTx94ZNNWcKoCu5nnSTFdiKw0F7blBfjZGiWOyr+o=', '于岚',   'DEPT_LEADER', 21,   0),
+    (61, 'chenjia',  'pbkdf2$sha1$65536$R4l/S51djVH+2Ms/nkFtfA==$SVNn6yuvhkoL6vCBjYlmcEGgLpZ/mbyA4+b63ooc1LM=', '陈嘉',   'EMPLOYEE',    21,   0),
     -- 市场运营部负责人：管理员在后台新建（id=62 与界面上自增出来的一致）
-    (62, 'chenli',   '123456', '陈莉',   'DEPT_LEADER', 4,    0);
+    (62, 'chenli',   'pbkdf2$sha1$65536$K2BAHo+bH18PuGm4PvdCTw==$qkxlC4/2BSvGO6OFxUyIlBJflxsElveY0+Tr5rRstRw=', '陈莉',   'DEPT_LEADER', 4,    0);
 
 -- 项目：负责人与所属部门
 INSERT INTO project (id, project_name, leader_id, dept_id, description, planned_end_date, status, created_at) VALUES

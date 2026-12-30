@@ -414,15 +414,27 @@
         var startScroll = 0;
         var moved = 0;
 
+        /* 可拖范围 = 内容宽 - 可见宽。反复算而不是缓存，窗口缩放 / 项目增减后不会用到旧值 */
+        function maxScroll() {
+            return Math.max(0, rail.scrollWidth - rail.clientWidth);
+        }
+
         rail.addEventListener('pointerdown', function (e) {
-            if (e.button !== 0) {
-                return;
+            if (e.button !== 0 || maxScroll() <= 0) {
+                return;     // 没有横向溢出（项目很短或容器很宽）就没有可拖的范围
             }
             down = true;
             moved = 0;
             startX = e.clientX;
             startScroll = rail.scrollLeft;
             rail.classList.add('is-dragging');
+            if (rail.setPointerCapture) {
+                try {
+                    rail.setPointerCapture(e.pointerId);   // 拖出轨道外面也继续收 move / up
+                } catch (err) {
+                    /* 个别旧浏览器不支持指针捕获，退化成原来的轨道内拖拽 */
+                }
+            }
         });
 
         rail.addEventListener('pointermove', function (e) {
@@ -430,20 +442,34 @@
                 return;
             }
             var dx = e.clientX - startX;
+            var max = maxScroll();
+            if (max <= 0) {
+                return;
+            }
             moved += Math.abs(dx);
-            rail.scrollLeft = startScroll - dx;
+            /* 边界夹在 [0, max] 内：拖到两端不会越界，避免出现负 scrollLeft 或“拖过头”的抖动 */
+            rail.scrollLeft = Math.max(0, Math.min(max, startScroll - dx));
         });
 
-        function end() {
+        function end(e) {
             down = false;
             rail.classList.remove('is-dragging');
+            if (e && rail.releasePointerCapture) {
+                try {
+                    if (rail.hasPointerCapture && rail.hasPointerCapture(e.pointerId)) {
+                        rail.releasePointerCapture(e.pointerId);
+                    }
+                } catch (err) {
+                    /* 忽略：指针已释放时浏览器会抛异常 */
+                }
+            }
         }
 
         rail.addEventListener('pointerup', end);
         rail.addEventListener('pointercancel', end);
-        rail.addEventListener('pointerleave', function () {
+        rail.addEventListener('pointerleave', function (e) {
             if (down) {
-                end();
+                end(e);
             }
         });
 
