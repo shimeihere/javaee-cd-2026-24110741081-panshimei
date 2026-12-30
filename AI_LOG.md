@@ -129,6 +129,16 @@
 - 采纳和改动：评语里提到的 `service/ReportUnlocker`、`util/TransactionManager`、`dept_leader_flag`、`department_id`、`js/timeline.js`、提交「`feat(summary): 实现部门汇总下钻（对应需求文档2.4节）`」在仓库里都找不到，没有按评语改代码或改类名，在对应文档里写了实际位置和依据；`A-03` 实际是日报周报规则，图表在 `A-12`，已在 A-12 注明。
 - 对应提交：`docs(设计)` 两条、`docs(需求)`、`docs(readme)`、`docs(ai_log)`，见第 2 轮 PR
 
+### A-14 第 2 轮遗留修复：会话每请求重查账号、解锁三步纳入事务（2026-12-30，同日）
+
+- 工具：WorkBuddy
+- 目的：把 A-13 里登记为遗留的两处改掉，并补上跨周解锁的「解锁后」截图。
+- 改动：`AuthFilter` 拿到 session 里的 `loginUser` 后按 userId 调 `UserDao.findById` 重查，账号不存在或 `status = STATUS_DISABLED` 就 `invalidate()` 并 302 回 `/login.jsp`，否则用新查到的 `User` 做角色判定并回写 session（D-16）；`ReportUnlock.unlock` 改用 `DailyReportDao.executeInTransaction` 把退回草稿、写 `UNLOCK_REPORT` 审计、发站内信包在同一个事务里，任一步异常整体回滚并返回 `unlock_fail`（D-17）；`flash.jspf` 的 `unlock_fail` 文案补「或系统繁忙」；新增解锁后截图 `screenshots/06b-负责人-跨周解锁后.png`（王帆明细 6 份 46.5 h → 5 份 38.5 h）。
+- 验证：`qa-fix`、`qa-mine`、`qa-sync`、`qa-sec`、`qa-daily`、`qa-weekly` 在重灌 `db/init.sql` 后复跑；双会话实测改角色、禁用均下一请求生效；故障注入（临时让站内信写入抛异常）确认库里 `status` 仍为 1、无审计、无消息；恢复代码后复跑正常。
+- 文档同步：数据库 §4（解锁事务、禁用会话）、架构 §3.2 / §3.11、缺陷登记（D-16 / D-17 关闭）、回归记录、README 06b 图注、`demo/script.md`、测试报告 2.4。
+- 说明：A-13 里「解锁三件事没有包事务」是当时对代码的如实记录；本次改完之后该描述已过时，以本条和数据库 §4 为准，A-13 原文保留不改。
+- 对应提交：`fix(filter)`、`fix(unlock)`、`docs(设计)`、`docs(test)`、`docs(readme)`、`docs(ai_log)`，见 `feature/r3-code-fix`
+
 ## 2. L1 的用法（不逐条记，README 有声明）
 
 - 补全和样板：JSP 表单、DAO 的 `PreparedStatement` 模板、`try-with-resources` 改写；

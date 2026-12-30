@@ -9,6 +9,8 @@ import com.example.report.entity.SysMessage;
 import com.example.report.entity.User;
 
 import java.sql.Date;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * 跨周日报的「解锁」：把一条已提交、且不在本周窗口内的日报退回草稿。
@@ -19,9 +21,12 @@ import java.sql.Date;
  * 否则两个入口迟早在口径上分叉。
  *
  * 权限范围由调用方先判断好（负责人限本部门、管理员不限），这里只管业务与留痕。
- * 返回的是 msg 码，直接拼在跳转地址上，文案统一由 flash.jspf 出。
+ * 退回草稿、写审计、发站内信三步在同一个事务里（reportDao.executeInTransaction），
+ * 任一步失败整体回滚，不会留下半截结果；返回的是 msg 码，直接拼在跳转地址上，文案统一由 flash.jspf 出。
  */
 public final class ReportUnlock {
+
+    private static final Logger LOG = Logger.getLogger(ReportUnlock.class.getName());
 
     private ReportUnlock() {
     }
@@ -55,34 +60,47 @@ public final class ReportUnlock {
             return IN_WEEK;
         }
 
-        long userId = target.getId().longValue();
-        int rows = reportDao.withdraw(report.getId().longValue(), userId);
-        if (rows <= 0) {
-            // 并发：对方刚好自己改过状态，按失败返回，不硬写
+        final long userId = target.getId().longValue();
+        final String dayText = DateUtils.format(day);
+        final String operatorName = operator == null ? "系统" : operator.getRealName();
+        final Long operatorId = operator == null ? null : operator.getId();
+
+        try {
+            // 退回草稿、写审计、发站内信三步在同一个事务里：任一步失败整体回滚，
+            // 不能留下「记录已变草稿但没有审计」或「没通知本人」的半截结果。
+            Boolean ok = reportDao.executeInTransaction(() -> {
+                int rows = reportDao.withdraw(report.getId().longValue(), userId);
+                if (rows <= 0) {
+                    // 并发：对方刚好自己改过状态，按失败返回，不硬写
+                    return Boolean.FALSE;
+                }
+
+                AuditLog log = new AuditLog();
+                log.setOperatorId(operatorId);
+                log.setOperatorName(operatorName);
+                log.setAction("UNLOCK_REPORT");
+                log.setTargetType("USER");
+                log.setTargetId(Long.valueOf(userId));
+                log.setDetail("解锁「" + target.getRealName() + "」" + dayText + " 的日报，退回草稿待重新提交");
+                new AuditDao().insert(log);
+
+                // 解锁后本人必须知道，否则记录就静静躺在草稿里没人管
+                SysMessage msg = new SysMessage();
+                msg.setUserId(Long.valueOf(userId));
+                msg.setTitle("日报已解锁，可重新编辑");
+                msg.setContent("你 " + dayText + " 的日报已被" + operatorName
+                        + "解锁（跨周修改），改完请尽快重新提交。");
+                msg.setMsgType(SysMessage.TYPE_SYSTEM);
+                msg.setIsRead(0);
+                new MessageDao().insert(msg);
+
+                return Boolean.TRUE;
+            });
+            return Boolean.TRUE.equals(ok) ? OK : FAILED;
+        } catch (RuntimeException e) {
+            // 事务已回滚，返回统一失败码，由前端 flash 提示
+            LOG.log(Level.WARNING, "解锁失败，事务已回滚：userId=" + userId + ", day=" + dayText, e);
             return FAILED;
         }
-
-        String dayText = DateUtils.format(day);
-        AuditLog log = new AuditLog();
-        log.setOperatorId(operator == null ? null : operator.getId());
-        log.setOperatorName(operator == null ? "系统" : operator.getRealName());
-        log.setAction("UNLOCK_REPORT");
-        log.setTargetType("USER");
-        log.setTargetId(Long.valueOf(userId));
-        log.setDetail("解锁「" + target.getRealName() + "」" + dayText + " 的日报，退回草稿待重新提交");
-        new AuditDao().insert(log);
-
-        // 解锁后本人必须知道，否则记录就静静躺在草稿里没人管
-        SysMessage msg = new SysMessage();
-        msg.setUserId(Long.valueOf(userId));
-        msg.setTitle("日报已解锁，可重新编辑");
-        msg.setContent("你 " + dayText + " 的日报已被"
-                + (operator == null ? "系统" : operator.getRealName())
-                + "解锁（跨周修改），改完请尽快重新提交。");
-        msg.setMsgType(SysMessage.TYPE_SYSTEM);
-        msg.setIsRead(0);
-        new MessageDao().insert(msg);
-
-        return OK;
     }
 }

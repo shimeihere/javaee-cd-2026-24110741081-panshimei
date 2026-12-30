@@ -1,6 +1,7 @@
 package com.example.report.filter;
 
 import com.example.report.dao.MessageDao;
+import com.example.report.dao.UserDao;
 import com.example.report.entity.User;
 
 import javax.servlet.Filter;
@@ -104,8 +105,19 @@ public class AuthFilter implements Filter {
             return;
         }
 
-        // 3. 授权：命中模块就按矩阵判定
+        // 3. 授权：每次请求按 userId 重查一次账号，角色 / 部门 / 禁用状态改了立刻生效。
+        // 不能只信 session 里的旧对象：否则被禁用的人只要一直操作，会话就会一直续期；
+        // 管理员改完角色后，对方也要等重新登录才会按新角色鉴权。
         User user = (User) loginUser;
+        User fresh = new UserDao().findById(user.getId().longValue());
+        if (fresh == null || fresh.getStatus() == User.STATUS_DISABLED) {
+            session.invalidate();
+            resp.sendRedirect(req.getContextPath() + "/login.jsp");
+            return;
+        }
+        user = fresh;
+        session.setAttribute("loginUser", user);
+
         for (Map.Entry<String, Set<String>> entry : MODULE_ROLES.entrySet()) {
             if (isUnder(path, entry.getKey())) {
                 if (!entry.getValue().contains(user.getRole())) {
