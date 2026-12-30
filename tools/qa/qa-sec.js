@@ -31,6 +31,7 @@ const strip = h => h.replace(/<script[\s\S]*?<\/script>/g,' ').replace(/<[^>]+>/
     contentDone:'<img src=x onerror=alert(1)>QA XSS 验收', contentPlan:'x', hours:'8', action:'submit'}));
   console.log('6 XSS 写入 ->', r.s, (r.h.location||''));
   const b = await login('boss');
-  const det = await req(b.j, '/summary/detail?userId=4&tab=daily');
+  // 6 的日报日期是固定的 2026-11-18，查明细要带上那一周的范围，否则默认区间里没有这条
+  const det = await req(b.j, '/summary/detail?userId=4&tab=daily&from=2026-11-16&to=2026-11-22');
   console.log('7 明细渲染：含原始标签?', det.body.includes('<img src=x'), '| 已转义?', det.body.includes('&lt;img'));
 })();
