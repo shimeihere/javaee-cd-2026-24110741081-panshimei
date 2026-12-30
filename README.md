@@ -18,11 +18,18 @@
 |---|---|
 | ![我的看板](screenshots/15-员工-我的看板.png) | ![日报填报](screenshots/08-员工-填写日报.png) |
 
-| 部门负责人 · 工作台 | 部门负责人 · 跨周解锁（汇总下钻） |
+| 部门负责人 · 工作台 | 部门负责人 · 跨周解锁（解锁前：记录只读） |
 |---|---|
 | ![负责人工作台](screenshots/03-负责人-工作台.png) | ![跨周解锁](screenshots/06-负责人-跨周解锁.png) |
 
 其余实拍在 [`screenshots/`](screenshots)：高管汇总中心、负责人催报、日报日历、管理员四张后台表、403 越权拦截。
+
+截图 `06` 是解锁**前**的状态：跨周日报已提交，本人不能改，明细里只能点「解锁修改」。点过之后的状态变化：
+
+| 时刻 | 日报状态 | 汇总明细里 | 审计 / 站内信 |
+|---|---|---|---|
+| 解锁前 | `status=1` 已提交，只读 | 显示「已过本周，本人只能查看」和「解锁修改」按钮 | — |
+| 解锁后 | `status=0` 退回草稿，本人可以继续编辑 | 这条记录从已提交明细里消失（明细只列已提交） | 多一条 `UNLOCK_REPORT` 审计，本人收到一条站内信 |
 
 ![Java](https://img.shields.io/badge/Java-8-007396?logo=openjdk&logoColor=white)
 ![Servlet](https://img.shields.io/badge/Servlet-4.0-C7202C)
@@ -53,12 +60,19 @@ cp src/main/resources/druid.properties.template src/main/resources/druid.propert
 # 3. 打包
 mvn clean package -DskipTests
 
-# 4. 部署
-cp target/Worklog.war $CATALINA_HOME/webapps/
-$CATALINA_HOME/bin/startup.sh
+# 4. 部署到 Tomcat 9：$CATALINA_HOME 是 Tomcat 9 安装目录，Windows 下用 %CATALINA_HOME%（例如 C:\apache-tomcat-9.0.x）
+cp target/Worklog.war "$CATALINA_HOME/webapps/"
+# Windows 用 copy target\Worklog.war %CATALINA_HOME%\webapps\
+
+# 5. 启动（Windows 双击 bin\startup.bat，或在 cmd 里执行 %CATALINA_HOME%\bin\startup.bat）
+"$CATALINA_HOME/bin/startup.sh"
+
+# 6. 确认部署成功：webapps 下多了 Worklog 目录，日志里出现 Server startup in [xxxx] ms
+ls "$CATALINA_HOME/webapps/Worklog/WEB-INF/web.xml"
+tail -f "$CATALINA_HOME/logs/catalina.out"     # Windows 看 %CATALINA_HOME%\logs\catalina.YYYY-MM-DD.log
 ```
 
-访问 <http://localhost:8080/Worklog/>，未登录跳登录页。
+访问 <http://localhost:8080/Worklog/>，未登录跳登录页。打不开先看两处：`webapps` 下有没有解压出 `Worklog` 目录（war 名必须是 `Worklog.war`），日志最后有没有 `Server startup in ... ms`；404 多半是上下文路径写错，8080 被占用或数据库连不上的排查见 [DEPLOY.md](DEPLOY.md) 第 4 节。
 
 `--default-character-set=utf8mb4` 不能省，否则中文是乱码。`druid.properties` 被 `.gitignore` 排除了，仓库里只有 `druid.properties.template`，本地复制一份填上自己的密码就行；演示库默认是 `root / 123456`。
 
@@ -235,6 +249,7 @@ $CATALINA_HOME/bin/startup.sh
 | 接口清单（28 条路由的参数 / 返回 / 错误码） | [`docs/设计/接口清单.md`](docs/设计/接口清单.md) |
 | 测试用例集 / 测试报告 / 缺陷登记与回归记录 / 验收报告 | [`docs/测试/`](docs/测试) |
 | AI 协作记录 | [`AI_LOG.md`](AI_LOG.md) |
+| 演示脚本（四类角色 + 10 分钟流程 + 重置数据命令） | [`demo/script.md`](demo/script.md) |
 | 部署说明 | [`DEPLOY.md`](DEPLOY.md) |
 
 ---
@@ -250,6 +265,8 @@ javaee-cd-2026-24110741081-panshimei/
 ├─ db/
 │  ├─ init.sql                  # 建库 + 8 张表 + 演示数据（日期全部相对 CURDATE()）
 │  └─ refresh-demo-date.sql     # 只平移日期，不动业务数据
+├─ demo/
+│  └─ script.md                 # 答辩演示：四类角色、10 分钟流程、重置命令
 ├─ docs/
 │  ├─ 需求/需求规格说明书.md
 │  ├─ 设计/架构设计说明书.md、数据库设计说明书.md、接口清单.md
