@@ -4,6 +4,7 @@ import com.example.report.dao.MessageDao;
 import com.example.report.dao.UserDao;
 import com.example.report.entity.User;
 import com.example.report.filter.FormTokenFilter;
+import com.example.report.util.Password;
 import com.example.report.util.RoleRouter;
 import com.example.report.util.Web;
 
@@ -21,7 +22,9 @@ import java.util.UUID;
  *   1. 用户名 / 密码走 PreparedStatement，输入 ' or '1'='1 只是普通字符串；
  *   2. 「账号不存在」与「密码错误」返回同一句提示，不泄露账号是否存在；
  *   3. 登录成功先 invalidate() 旧会话再新建，防会话固定攻击；
- *   4. 密码字段用完立刻置 null，不进 session。
+ *   4. 密码字段用完立刻置 null，不进 session；
+ *   5. 密码库中只存 PBKDF2 加盐哈希，这里用 Password.verify() 校验（兼容历史明文）；
+ *   6. 被 AuthFilter 拦下来的 GET 地址放在 next 参数里，登录成功后安全回跳（只允许站内相对路径）。
  */
 public class LoginServlet extends BaseServlet {
 
@@ -46,24 +49,28 @@ public class LoginServlet extends BaseServlet {
 
         String username = Web.str(req, "username");
         String password = Web.str(req, "password");
+        String next = Web.str(req, "next");
 
         if (Web.blank(username) || Web.blank(password)) {
             req.setAttribute("error", "请输入用户名和密码");
             req.setAttribute("username", username);
+            req.setAttribute("next", next);
             showLogin(req, resp);
             return;
         }
 
         User user = userDao.findByUsername(username);
-        if (user == null || !password.equals(user.getPassword())) {
+        if (user == null || !Password.verify(password, user.getPassword())) {
             req.setAttribute("error", "用户名或密码错误");
             req.setAttribute("username", username);
+            req.setAttribute("next", next);
             showLogin(req, resp);
             return;
         }
         if (user.getStatus() == User.STATUS_DISABLED) {
             req.setAttribute("error", "账号已被禁用，请联系系统管理员");
             req.setAttribute("username", username);
+            req.setAttribute("next", next);
             showLogin(req, resp);
             return;
         }
@@ -80,7 +87,30 @@ public class LoginServlet extends BaseServlet {
                 Long.valueOf(new MessageDao().countUnread(user.getId().longValue())));
         session.setMaxInactiveInterval(30 * 60);
 
-        redirect(req, resp, RoleRouter.home(user));
+        // 正常按角色进首页；被过滤器拦下来时带回的站内地址优先，校验不过一律回首页
+        redirect(req, resp, isSafeNext(next) ? next : RoleRouter.home(user));
+    }
+
+    /**
+     * 只接受本站相对路径，防开放重定向：
+     * 必须是 / 开头、不能是 //（协议相对地址）、不能带反斜杠或控制字符，
+     * 也不能跳回登录 / 退出 / 申请页（否则会绕圈）。
+     */
+    private boolean isSafeNext(String next) {
+        if (next == null || next.length() > 512) {
+            return false;
+        }
+        if (!next.startsWith("/") || next.startsWith("//") || next.contains("\\")) {
+            return false;
+        }
+        for (int i = 0; i < next.length(); i++) {
+            char c = next.charAt(i);
+            if (c < 0x20 || c == 0x7f) {
+                return false;
+            }
+        }
+        String lower = next.toLowerCase();
+        return !(lower.startsWith("/login") || lower.startsWith("/logout") || lower.startsWith("/apply"));
     }
 
     /**

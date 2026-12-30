@@ -1,6 +1,7 @@
 package com.example.report.dao;
 
 import com.example.report.entity.User;
+import com.example.report.util.Password;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -95,10 +96,14 @@ public class UserDao extends BaseDao {
         return queryList(sql.toString(), this::map, params.toArray());
     }
 
+    /**
+     * 新增用户。密码在这里统一做 PBKDF2 加盐哈希：
+     * 调用方（新建用户 / 批量导入）照旧传明文，库里的 password 列只存 pbkdf2$ 开头的哈希串。
+     */
     public long insert(User user) {
         return insertReturnKey(
                 "INSERT INTO sys_user (username, password, real_name, role, dept_id, status) VALUES (?,?,?,?,?,?)",
-                user.getUsername(), user.getPassword(), user.getRealName(), user.getRole(),
+                user.getUsername(), Password.hash(user.getPassword()), user.getRealName(), user.getRole(),
                 user.getDeptId(), Integer.valueOf(user.getStatus()));
     }
 
@@ -126,7 +131,7 @@ public class UserDao extends BaseDao {
                           + "VALUES (?,?,?,?,?,?)");
                     for (User u : users) {
                         ps.setString(1, u.getUsername());
-                        ps.setString(2, u.getPassword());
+                        ps.setString(2, Password.hash(u.getPassword()));   // 逐行加盐哈希，同一初始密码也不同
                         ps.setString(3, u.getRealName());
                         ps.setString(4, u.getRole());
                         ps.setObject(5, u.getDeptId());
@@ -183,8 +188,9 @@ public class UserDao extends BaseDao {
         return update("UPDATE sys_user SET status = ? WHERE id = ?", Integer.valueOf(status), Long.valueOf(id));
     }
 
+    /** 改密 / 重置密码都走这里：入参是明文，落库前统一转成加盐哈希。 */
     public int updatePassword(long id, String password) {
-        return update("UPDATE sys_user SET password = ? WHERE id = ?", password, Long.valueOf(id));
+        return update("UPDATE sys_user SET password = ? WHERE id = ?", Password.hash(password), Long.valueOf(id));
     }
 
     public long countAll() {
