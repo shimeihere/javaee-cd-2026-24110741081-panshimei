@@ -9,9 +9,10 @@
 
     <!-- ==================================================================
          过滤器：顺序 = 声明顺序。
-         1. EncodingFilter  先统一编码，否则中文参数进来就已经是乱码；
-         2. AuthFilter      登录 + 越权矩阵；
-         3. FormTokenFilter 一次性令牌，防重复提交。
+         1. EncodingFilter       先统一编码，否则中文参数进来就已经是乱码；
+         2. SecurityHeadersFilter 安全响应头（CSP、nosniff、frame-ancestors、no-store）；
+         3. AuthFilter           登录 + 越权矩阵；
+         4. FormTokenFilter      一次性令牌，防重复提交。
          ================================================================== -->
     <filter>
         <filter-name>EncodingFilter</filter-name>
@@ -23,6 +24,16 @@
     </filter>
     <filter-mapping>
         <filter-name>EncodingFilter</filter-name>
+        <url-pattern>/*</url-pattern>
+        <dispatcher>REQUEST</dispatcher>
+    </filter-mapping>
+
+    <filter>
+        <filter-name>SecurityHeadersFilter</filter-name>
+        <filter-class>com.example.report.filter.SecurityHeadersFilter</filter-class>
+    </filter>
+    <filter-mapping>
+        <filter-name>SecurityHeadersFilter</filter-name>
         <url-pattern>/*</url-pattern>
         <dispatcher>REQUEST</dispatcher>
     </filter-mapping>

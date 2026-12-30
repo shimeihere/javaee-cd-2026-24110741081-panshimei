@@ -15,6 +15,8 @@ import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpSession;
 import java.io.IOException;
 import java.io.PrintWriter;
+import java.io.UnsupportedEncodingException;
+import java.net.URLEncoder;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -101,7 +103,8 @@ public class AuthFilter implements Filter {
             if (session != null) {
                 session.invalidate();
             }
-            resp.sendRedirect(req.getContextPath() + "/login.jsp");
+            // 记下原来要访问的地址，登录成功后由 LoginServlet 校验并跳回去
+            resp.sendRedirect(loginUrl(req));
             return;
         }
 
@@ -115,6 +118,7 @@ public class AuthFilter implements Filter {
             resp.sendRedirect(req.getContextPath() + "/login.jsp");
             return;
         }
+        fresh.setPassword(null);   // 哈希串也不留在 session 里（D-16 每请求重查时尤其要注意）
         user = fresh;
         session.setAttribute("loginUser", user);
 
@@ -149,6 +153,25 @@ public class AuthFilter implements Filter {
     @Override
     public void destroy() {
         // 无资源需要释放
+    }
+
+    /**
+     * 未登录访问 GET 页面时把原地址放到 next 里带过去，登录后可以回到原页面；
+     * POST 不保留（重新发一次 POST 没意义，还可能有副作用）。
+     */
+    private String loginUrl(HttpServletRequest req) {
+        String base = req.getContextPath() + "/login.jsp";
+        if (!"GET".equalsIgnoreCase(req.getMethod())) {
+            return base;
+        }
+        String path = req.getRequestURI().substring(req.getContextPath().length());
+        String query = req.getQueryString();
+        String target = (query == null || query.isEmpty()) ? path : path + "?" + query;
+        try {
+            return base + "?next=" + URLEncoder.encode(target, "UTF-8");
+        } catch (UnsupportedEncodingException e) {
+            return base;
+        }
     }
 
     private boolean isWhiteListed(String path) {
