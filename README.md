@@ -93,7 +93,7 @@ tail -f "$CATALINA_HOME/logs/catalina.out"     # Windows 看 %CATALINA_HOME%\log
 
 ## 测试账号
 
-演示账号密码统一是 `123456`。
+演示账号密码统一是 `123456`（库中 `sys_user.password` 存的是 PBKDF2 加盐哈希，不是明文；页面和登录仍用这个初始密码）。
 
 | 账号 | 姓名 | 角色 | 部门 | 落点 |
 |---|---|---|---|---|
@@ -145,6 +145,13 @@ tail -f "$CATALINA_HOME/logs/catalina.out"     # Windows 看 %CATALINA_HOME%\log
 `/board` 看**组织**（提交率、排行、横向比较），`/mine` 看**自己**（我的项目还剩几天、我的日报）。员工没有组织级权限，但项目进度本就该他自己看得见，所以单开一页只读自己的数据，而不是把 `/board` 放给员工。
 
 **账号禁用 / 启用随时可做、立刻生效**：列表行内直接点，`status=1` 后下次登录进不去，不用重启、不用清 session；再点启用即恢复，历史数据一条不动；两次操作都进审计（`DISABLE_USER` / `ENABLE_USER`）；自己的账号没有这个入口，后端也挡一层，防止把最后一个管理员锁在门外。被禁用的账号立即退出「应提交」分母，不拖累部门提交率 —— 这是离职场景该用禁用而不是删除的原因。
+
+**安全相关的四条规则**：
+
+1. **密码不落明文**：`util/Password` 用 `PBKDF2WithHmacSHA1`（65536 次迭代、16 字节随机盐、256 位输出），库里存 `pbkdf2$sha1$65536$盐$哈希`；登录与改密都调 `verify`（`MessageDigest.isEqual` 常量时间比较），会话里 `password` 置空；`verify` 对无前缀旧值保留明文比对分支，只用于兼容老库。
+2. **四个过滤器一条链**：`EncodingFilter → SecurityHeadersFilter → AuthFilter → FormTokenFilter`（`web.xml` 顺序）。未登录跳登录页，角色不对 403；每次请求按 userId 重查账号，改角色 / 禁用下一请求生效。
+3. **安全响应头**：`SecurityHeadersFilter` 统一写 `X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: same-origin`、`Cache-Control: no-store` 和 `Content-Security-Policy`（`script-src 'self' 'unsafe-inline'`，页面里只有少量内联事件与内联脚本，没有外链资源）。
+4. **登录回跳防开放重定向**：未登录 GET 受保护页时带 `?next=`，`LoginServlet.isSafeNext` 只认站内绝对路径（`/` 开头、非 `//`、无反斜杠 / 控制字符、不以 `/login` `/logout` `/apply` 开头、长度 ≤512），不合法就落回角色首页。
 
 **日报的撤回窗口是本周（周一 ~ 周日）**。跨周的记录已经进过汇总、催报名单和月报，本人不能再撤 —— 否则"上周提交率"这类已经发布过的数字可以被追溯改写。确实要改，由**部门负责人**在「汇总中心 → 下钻明细」里点「解锁修改」放行一次：记录退回草稿、写一条 `UNLOCK_REPORT` 审计、给本人发一条站内信。管理员的 `/admin/audit` 里有一个同功能的兜底入口，只用于负责人本人就是当事人、跨部门、负责人不在这类够不着的情况；两条路径共用同一份实现（`util/ReportUnlock`），所以审计明细与通知完全一致。高管能看全公司明细，但没有放行权 —— 他看的是结果，不是过程。
 
@@ -278,15 +285,15 @@ javaee-cd-2026-24110741081-panshimei/
    ├─ java/com/example/report/
    │  ├─ entity/ dto/           # 实体 + 视图数据（*Row / CalendarDay / TimelineNode）
    │  ├─ dao/                   # BaseDao（ThreadLocal 事务）+ 各表 Dao + StatsDao
-   │  ├─ filter/                # EncodingFilter / AuthFilter / FormTokenFilter
+   │  ├─ filter/                # EncodingFilter / SecurityHeadersFilter / AuthFilter / FormTokenFilter
    │  ├─ servlet/               # 28 个 Servlet，按模块分包
-   │  └─ util/                  # JDBCUtils / DateUtils / Web / RoleRouter / CalendarBuilder / Rhythm
+   │  └─ util/                  # JDBCUtils / DateUtils / Web / RoleRouter / CalendarBuilder / Rhythm / Password / ReportUnlock
    ├─ resources/               # druid.properties.template（部署模板）；本地的 druid.properties 不入库
    └─ webapp/
       ├─ login.jsp  apply.jsp
       ├─ css/  js/  fonts/      # 全站手写样式、离线字体；js 里的 echarts.min.js 是早期遗留，看板图由后端算坐标输出 SVG，页面没引用它
       └─ WEB-INF/
-         ├─ web.xml             # 3 个过滤器 + 28 个 Servlet + 错误页 + jsp-config
+         ├─ web.xml             # 4 个过滤器 + 28 个 Servlet + 错误页 + jsp-config
          └─ views/              # workbench/ mine/ report/ weekly/ summary/ board/ message/ profile/ admin/
 ```
 
@@ -317,23 +324,25 @@ javaee-cd-2026-24110741081-panshimei/
 
 ## 验收
 
-`tools/qa/` 是接口级用例，Node 原生 `http` 带 cookie 串行跑，不依赖浏览器。前置：Tomcat 在跑、库是刚导入的干净状态。
+`tools/qa/` 是接口级用例，Node 原生 `http` 带 cookie 串行跑，不依赖浏览器。前置：Tomcat 在跑、库是刚导入的干净状态；端口默认 8080，可用环境变量 `QA_PORT` 改（例如 `QA_PORT=8090 node tools/qa/qa-sec.js`）。
 
 ```bash
 node tools/qa/qa-fix.js     # 18 条：修复回归
 node tools/qa/qa-mine.js    # 11 条：我的看板（越权 403、节点数、超期项目在轴左侧）
-node tools/qa/qa-sync.js    # 15 条：跨角色一致性（提交后负责人/高管的数字要立刻变）
-node tools/qa/qa-sec.js     # 越权与拦截
-node tools/qa/qa-daily.js   # 日报全状态流转
+node tools/qa/qa-sync.js    # 21 条：跨角色一致性（提交后负责人/高管的数字要立刻变）+ CSV 导出 + 全表密码哈希
+node tools/qa/qa-sec.js     # 48 条：越权、注入、XSS、安全响应头、登录回跳、改密
+node tools/qa/qa-daily.js   # 日报全状态流转（A~L）
+node tools/qa/qa-weekly.js  # 9 条：周报状态流转与撤回窗口（先插 id=90 夹具）
+node tools/qa/qa-unlock.js  # 22 条：跨周解锁正常路径、重复、本周、缺 id、越权 403
 ```
 
-断言的是 HTTP 状态码 + 响应内容片段，不是「肉眼看着对」。逐条记录在 [`docs/测试/验收报告-2026-11-18.md`](docs/测试/验收报告-2026-11-18.md)，包括三个「修复前是错的」用例。
+断言的是 HTTP 状态码 + 响应内容片段（或库里状态），不是「肉眼看着对」。逐条结果记在 [`docs/测试/测试报告.md`](docs/测试/测试报告.md)，历史验收细节在 [`docs/测试/验收报告-2026-11-18.md`](docs/测试/验收报告-2026-11-18.md)。
 
 ---
 
 ## 已知取舍
 
-1. **密码明文**。登录校验就是字符串比对，演示够用；生产换 BCrypt / PBKDF2 加盐哈希。
+1. **初始密码是统一的演示口令**。库里存的是 PBKDF2WithHmacSHA1 加盐哈希，代码和会话里都不留明文；统一初始口令只是为了答辩好演示，真实部署应在建号时逐个设强密码。
 2. **催报只发站内信**，没接邮件或短信网关。
 3. **列表没有真分页**。日报取 60 条、周报取 40 条，超出的用「时间」筛选缩小范围；数据量上来要改成 `LIMIT ?,?` + 总数查询。
 4. **看板每次请求都扫表聚合**，数据量大要改成按日预聚合的统计表。

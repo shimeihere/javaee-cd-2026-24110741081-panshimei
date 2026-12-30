@@ -6,11 +6,11 @@
 
 | 组件 | 要求 | 核查命令 |
 |---|---|---|
-| JDK | 8（源码级别 1.8；运行时不能用 JDK 10+） | `java -version` |
+| JDK | 8（源码级别 1.8；实测 JDK 8 与 JDK 21 编译目标 1.8 在 Tomcat 9 下均可运行） | `java -version` |
 | Maven | 3.6+ | `mvn -v` |
-| MySQL | 5.7 / 8.x，库名 `worklog`，字符集 `utf8mb4` | `mysql --version` |
-| Tomcat | 9.x（**不能是 10+，10 起是 `jakarta.servlet`）** | `$CATALINA_HOME/bin/version.sh`，Windows 用 `catalina.bat version` |
-| Node | 仅运行 `tools/qa/` 验收脚本时需要 | `node -v` |
+| MySQL | 5.7 / 8.x（实测 9.7 也可），库名 `worklog`，字符集 `utf8mb4` | `mysql --version` |
+| Tomcat | 9.x（**不能是 10+，10 起是 `jakarta.servlet`**） | `$CATALINA_HOME/bin/version.sh`，Windows 用 `catalina.bat version` |
+| Node | 仅运行 `tools/qa/` 验收脚本时需要（原生 `http`，无第三方包） | `node -v` |
 
 `pom.xml` 中 `javax.servlet-api` 与 `javax.servlet.jsp-api` 均为 `provided`，由 Tomcat 9 提供；不要改成 `compile`，否则 war 内容与容器类冲突。
 
@@ -28,7 +28,7 @@ mysql -uroot -p --default-character-set=utf8mb4 < db/init.sql
 - `--default-character-set=utf8mb4` 不能省，否则中文乱码。
 - 演示数据日期全部由 `CURDATE()` 相对生成，哪天导入就是哪天的数据，不存在“数据过期”。
 - 想保留手录数据、只把日期平移到今天：`mysql -uroot -p worklog < db/refresh-demo-date.sql`。
-- 演示账号密码为明文 `123456`，仅用于演示环境；生产必须换成加盐哈希。
+- 演示账号初始密码统一为 `123456`，库里 `sys_user.password` 存的是 PBKDF2WithHmacSHA1 加盐哈希（`pbkdf2$sha1$65536$盐$哈希`，每行盐不同），页面与登录仍用这个初始密码；真实部署请在「用户管理」建号时逐个设强密码。
 
 ### 2.2 配置数据库连接
 
@@ -74,7 +74,7 @@ cp target/Worklog.war "$CATALINA_HOME/webapps/"
 1. 浏览器打开 `http://<HOST>:8080/Worklog/login.jsp`，未登录会跳登录页。
 2. 用 `wangfan / 123456` 登录，进入「我的看板」应看到项目时间轴（含 1 个超期项目）。
 3. 用 `boss / 123456` 登录 `/board`，数据看板应有折线、柱图与环形图。
-4. 运行接口验收（需 Tomcat 正在跑、库是刚导入的干净状态）：
+4. 运行接口验收（需 Tomcat 正在跑、库是刚导入的干净状态；默认连 8080，可用 `QA_PORT=8090` 改端口；`qa-weekly` 运行前先按脚本文档插入 `weekly_report id=90` 夹具）：
 
 ```bash
 node tools/qa/qa-fix.js
@@ -82,9 +82,11 @@ node tools/qa/qa-mine.js
 node tools/qa/qa-sync.js
 node tools/qa/qa-sec.js
 node tools/qa/qa-daily.js
+node tools/qa/qa-weekly.js
+node tools/qa/qa-unlock.js
 ```
 
-逐条结果见 `docs/测试/验收报告-2026-11-18.md`。
+逐条结果见 `docs/测试/测试报告.md`（第 2 节）和 `docs/测试/验收报告-2026-11-18.md`。
 
 ## 3. Docker 备选路径
 
@@ -120,3 +122,7 @@ docker run -d --name worklog-tomcat -p 8080:8080 \
 | 8080 端口被占 | `netstat -ano | findstr 8080`，结束占用进程或改 Tomcat `conf/server.xml` |
 | JSP 中文乱码 | `web.xml` 的 `jsp-config` 必须同时覆盖 `*.jsp` 与 `*.jspf` |
 | 提交变草稿 | 提交按钮的 `name="action"` 不能被 submit 事件里 `disabled` 吞掉；用 CSS `pointer-events` 替代 |
+| 登录后落回角色首页、没回原地址 | 正常：只有站内合法 `next` 才回跳（`/` 开头、非 `//`、不以 `/login` `/logout` `/apply` 开头、≤512 字符）；外站地址、登录后改地址栏的场景都会按设计回落首页 |
+| 页面样式或脚本被 CSP 拦 | 确认没有引入外链脚本 / 样式 / 图片；本项目 CSP 为 `default-src 'self'`，资源全部在 `webapp` 内 |
+| 老库升级后登录不了 | 旧库若还是明文密码，`Password.verify` 能直接校验通过；重新导入 `db/init.sql` 则全部是 PBKDF2 哈希，初始密码不变 |
+| 五个 / 七个验收脚本个别失败 | 任一脚本会写库，跑完一组再跑下一组前要重新导入 `db/init.sql`，或整组按 README 顺序在干净库上跑 |
